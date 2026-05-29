@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>PhotoEditor</title>
 <style>
 :root {
@@ -17,8 +18,8 @@
   --danger: #ff453a;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; user-select: none; }
-.app { display: grid; grid-template-columns: 190px 1fr 260px; grid-template-rows: auto 1fr auto; height: 100vh; }
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none; }
+.app { display: grid; grid-template-columns: 190px 1fr 260px; grid-template-rows: auto 1fr auto; height: 100vh; height: 100dvh; }
 .menubar { grid-column: 1 / -1; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 6px; height: 28px; font-size: 12px; gap: 2px; position: relative; z-index: 100; }
 .menu { position: relative; padding: 4px 10px; cursor: pointer; border-radius: 3px; }
 .menu:hover { background: var(--panel2); }
@@ -74,6 +75,44 @@ select { background: var(--panel2); color: var(--text); border: 1px solid var(--
 .modal { background: var(--panel); padding: 18px 22px; border-radius: 6px; min-width: 280px; border: 1px solid var(--border); }
 .modal h2 { margin: 0 0 12px 0; font-size: 15px; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* ===== iPad / touch enhancements ===== */
+#canvas { touch-action: none; }
+.center { touch-action: none; }
+/* allow text entry/selection inside form fields despite global user-select:none */
+input, textarea, select { -webkit-user-select: text; user-select: text; }
+
+/* chunkier range sliders so the thumb is easy to grab with a finger */
+input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: var(--border); border-radius: 2px; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%; background: var(--accent); border: 2px solid rgba(255,255,255,0.2); cursor: pointer; }
+input[type="range"]::-moz-range-track { height: 4px; background: var(--border); border-radius: 2px; }
+input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: none; cursor: pointer; }
+
+/* floating on-canvas controls (touch-friendly zoom / undo / redo) */
+.canvas-overlay { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; z-index: 50; }
+.ov-btn { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: rgba(42,42,42,0.9); color: var(--text); font-size: 22px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); padding: 0; }
+.ov-btn:hover { background: var(--panel2); }
+.ov-btn:active { background: var(--accent); }
+
+/* enlarge tap targets on touch / coarse-pointer devices */
+@media (pointer: coarse) {
+  .tool-btn { padding: 11px 12px; }
+  .dropdown-item { padding: 11px 16px; }
+  .menu { padding: 8px 12px; }
+  .tab { padding: 11px 6px; }
+  button.action { min-height: 38px; }
+  .layer-controls button { min-height: 40px; }
+  .layer-item { padding: 9px 6px; }
+  .layer-item input[type="checkbox"] { width: 20px; height: 20px; }
+  .color-swatch { height: 40px; }
+  input[type="number"], input[type="text"], select { padding: 8px; font-size: 16px; }
+}
+
+/* give the canvas more room when side panels would crowd a narrow (portrait) tablet */
+@media (max-width: 860px) {
+  .app { grid-template-columns: 160px 1fr 220px; }
+}
 </style>
 </head>
 <body>
@@ -151,6 +190,13 @@ select { background: var(--panel2); color: var(--text); border: 1px solid var(--
 
   <div class="center">
     <canvas id="canvas"></canvas>
+    <div class="canvas-overlay">
+      <button class="ov-btn" id="ov-undo" title="Undo">&#8634;</button>
+      <button class="ov-btn" id="ov-redo" title="Redo">&#8635;</button>
+      <button class="ov-btn" id="ov-zoom-out" title="Zoom out">&minus;</button>
+      <button class="ov-btn" id="ov-zoom-fit" title="Fit to window">&#9974;</button>
+      <button class="ov-btn" id="ov-zoom-in" title="Zoom in">+</button>
+    </div>
   </div>
 
   <div class="right">
@@ -220,7 +266,7 @@ select { background: var(--panel2); color: var(--text); border: 1px solid var(--
     <span id="status-coords">x: 0, y: 0</span>
     <span id="status-zoom">100%</span>
     <span id="status-doc">800x600</span>
-    <span style="margin-left:auto; font-size: 11px;">Hold Space + drag to pan &middot; Wheel to zoom &middot; Esc clears polygon</span>
+    <span style="margin-left:auto; font-size: 11px;">One finger draws &middot; Two fingers pan &amp; zoom &middot; (desktop: Space+drag / wheel)</span>
   </div>
 </div>
 
@@ -363,6 +409,14 @@ class Doc {
       return true;
     }
     return false;
+  }
+  // Discard the most recent snapshot and revert to it (used to abandon a
+  // half-started stroke, e.g. when a second finger lands to pinch-zoom).
+  cancelSnapshot() {
+    if (!this._history.length) return;
+    this._restore(this._history[this._history.length - 1]);
+    this._history.pop();
+    if (this._histIndex >= this._history.length) this._histIndex = this._history.length - 1;
   }
   _restore(state) {
     this.layers = state.layers.map(l => l.clone());
@@ -927,66 +981,125 @@ function resetZoom() {
   redraw();
   updateZoomStatus();
 }
+// Zoom to a target level while keeping the screen point (sx, sy) anchored.
+// Shared by the mouse wheel, two-finger pinch, and the on-canvas zoom buttons.
+function zoomAt(sx, sy, newZoom) {
+  if (!app.doc) return;
+  const old = app.zoom;
+  newZoom = Math.max(0.05, Math.min(20, newZoom));
+  if (newZoom === old) return;
+  app.zoom = newZoom;
+  const cx = canvas.width / 2 + app.panX;
+  const cy = canvas.height / 2 + app.panY;
+  app.panX += (sx - cx) * (1 - app.zoom / old);
+  app.panY += (sy - cy) * (1 - app.zoom / old);
+}
 
-// ====== Mouse handling ======
-let panAnchor = null;
-canvas.addEventListener('mousedown', e => {
+// ====== Pointer handling (mouse + touch + pen) ======
+const activePointers = new Map(); // pointerId -> {x, y} in canvas-local screen coords
+let gesture = null;               // {lastMid, lastDist} while two fingers are down
+let drawingPointerId = null;      // the single pointer currently driving the active tool
+let strokeStartHist = -1;         // history index captured when a stroke begins
+let panPointer = null;            // {id, sx, sy, panX, panY} for desktop space/middle/right-drag pan
+
+function canvasPoint(e) {
   const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  if (e.button === 1 || e.button === 2 || app.spaceHeld) {
-    panAnchor = {sx, sy, panX: app.panX, panY: app.panY};
+  return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+}
+function midpoint(a, b) { return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}; }
+function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+function endDrawing(cancel) {
+  if (drawingPointerId === null) return;
+  drawingPointerId = null;
+  tools[app.currentTool].onRelease();
+  if (cancel && app.doc && app.doc._histIndex > strokeStartHist) app.doc.cancelSnapshot();
+  redraw();
+  refreshLayersPanel();
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  const sp = canvasPoint(e);
+  activePointers.set(e.pointerId, sp);
+
+  // Desktop pan: middle/right mouse button, or Space held with the mouse.
+  if (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2 || app.spaceHeld)) {
+    panPointer = {id: e.pointerId, sx: sp.x, sy: sp.y, panX: app.panX, panY: app.panY};
     e.preventDefault();
     return;
   }
   if (!app.doc) return;
-  const p = screenToImg(sx, sy);
+
+  if (activePointers.size === 2) {
+    // Second finger down: abandon any single-finger stroke, start pinch/pan.
+    endDrawing(true);
+    const pts = [...activePointers.values()];
+    gesture = {lastMid: midpoint(pts[0], pts[1]), lastDist: distance(pts[0], pts[1])};
+    return;
+  }
+  if (activePointers.size > 2) return; // ignore extra fingers
+
+  // Single pointer: drive the active tool.
+  drawingPointerId = e.pointerId;
+  strokeStartHist = app.doc._histIndex;
+  const p = screenToImg(sp.x, sp.y);
   tools[app.currentTool].onPress(p.x, p.y);
   redraw();
 });
-canvas.addEventListener('mousemove', e => {
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  if (panAnchor) {
-    app.panX = panAnchor.panX + (sx - panAnchor.sx);
-    app.panY = panAnchor.panY + (sy - panAnchor.sy);
+
+canvas.addEventListener('pointermove', e => {
+  const sp = canvasPoint(e);
+  if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, sp);
+
+  if (panPointer && e.pointerId === panPointer.id) {
+    app.panX = panPointer.panX + (sp.x - panPointer.sx);
+    app.panY = panPointer.panY + (sp.y - panPointer.sy);
     redraw();
     return;
   }
+
+  // Two-finger pinch-zoom + pan, handled incrementally between moves.
+  if (gesture && activePointers.size >= 2) {
+    const pts = [...activePointers.values()];
+    const mid = midpoint(pts[0], pts[1]);
+    const dist = distance(pts[0], pts[1]);
+    app.panX += mid.x - gesture.lastMid.x;
+    app.panY += mid.y - gesture.lastMid.y;
+    if (gesture.lastDist > 0) zoomAt(mid.x, mid.y, app.zoom * (dist / gesture.lastDist));
+    gesture.lastMid = mid;
+    gesture.lastDist = dist;
+    redraw();
+    updateZoomStatus();
+    return;
+  }
+
   if (!app.doc) return;
-  const p = screenToImg(sx, sy);
+  const p = screenToImg(sp.x, sp.y);
   document.getElementById('status-coords').textContent = 'x: ' + Math.round(p.x) + ', y: ' + Math.round(p.y);
-  if (e.buttons === 1) {
+  if (drawingPointerId === e.pointerId) {
     tools[app.currentTool].onDrag(p.x, p.y);
     redraw();
   }
 });
-window.addEventListener('mouseup', e => {
-  if (panAnchor) { panAnchor = null; return; }
-  if (!app.doc) return;
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  const p = screenToImg(sx, sy);
-  tools[app.currentTool].onRelease(p.x, p.y);
-  redraw();
-  refreshLayersPanel();
-});
+
+function releasePointer(e) {
+  activePointers.delete(e.pointerId);
+  if (panPointer && e.pointerId === panPointer.id) panPointer = null;
+  if (gesture && activePointers.size < 2) gesture = null;
+  if (drawingPointerId === e.pointerId) endDrawing(false);
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+}
+window.addEventListener('pointerup', releasePointer);
+window.addEventListener('pointercancel', releasePointer);
+
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   if (!app.doc) return;
-  const old = app.zoom;
-  const factor = e.deltaY < 0 ? 1.15 : 1/1.15;
-  app.zoom = Math.max(0.05, Math.min(20, app.zoom * factor));
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  const cx = canvas.width / 2 + app.panX;
-  const cy = canvas.height / 2 + app.panY;
-  const mx = sx - cx, my = sy - cy;
-  app.panX += mx * (1 - app.zoom / old);
-  app.panY += my * (1 - app.zoom / old);
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  const sp = canvasPoint(e);
+  zoomAt(sp.x, sp.y, app.zoom * factor);
   redraw();
   updateZoomStatus();
 }, {passive: false});
@@ -1453,6 +1566,13 @@ window.addEventListener('drop', e => {
     });
   }
 });
+
+// On-canvas touch controls (zoom / undo / redo)
+document.getElementById('ov-undo').addEventListener('click', () => { if (app.doc && app.doc.undo()) { refreshLayersPanel(); redraw(); } });
+document.getElementById('ov-redo').addEventListener('click', () => { if (app.doc && app.doc.redo()) { refreshLayersPanel(); redraw(); } });
+document.getElementById('ov-zoom-in').addEventListener('click', () => { zoomAt(canvas.width / 2, canvas.height / 2, app.zoom * 1.25); redraw(); updateZoomStatus(); });
+document.getElementById('ov-zoom-out').addEventListener('click', () => { zoomAt(canvas.width / 2, canvas.height / 2, app.zoom / 1.25); redraw(); updateZoomStatus(); });
+document.getElementById('ov-zoom-fit').addEventListener('click', fitToWindow);
 
 // Init
 window.addEventListener('resize', resizeCanvas);
